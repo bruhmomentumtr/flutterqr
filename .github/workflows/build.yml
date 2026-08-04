@@ -14,9 +14,9 @@ on:
 #   ("Incompatible classes were found in dependencies" hatası).
 # - Color.withValues API'si 3.27'de mevcut; `withOpacity` bilgilendirme
 #   amaçlı deprecation olur.
-# - Ek olarak Windows runner desteği (windows-2022 / windows-2019 artık
-#   Flutter'ın ihtiyaç duyduğu VS 2019 üreticisini içermiyor) — Windows
-#   build'i CI'dan çıkarıldı, geliştirici makinesinde yapılabilir.
+# Windows build'i `windows-latest` (windows-2022) runner'ında çalıştırılır;
+#   Flutter 3.27+ ile üretilen CMakeLists.txt "Visual Studio 17 2022"
+#   generator kullanır ve runner'da kurulu olan VS 2022 ile eşleşir.
 env:
   FLUTTER_VERSION: '3.27.4'
 
@@ -39,12 +39,12 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
-      # linux/ ve windows/ klasörleri repoda yok — analyze adımında
-      # sadece linux klasörünü bootstrap etmemiz yeterli (CI'daki Flutter
-      # 3.24 ile oluşturulacak; böylece Windows/Linux build adımlarındaki
-      # `flutter create` tutarlı kalır). android/ dokunulmaz çünkü
-      # yerel makinelerdeki `flutter create` (Flutter 3.44) AGP/Kotlin
-      # sürümlerini Flutter 3.24 ile uyumsuz olacak şekilde yazabiliyor.
+      # linux/ ve windows/ klasörleri repoda yok. analyze adımında linux
+      # bootstrap edilir (analyze için gerekmez ama locale testlerde
+      # tutarlılık sağlar). windows/ build matrix adımında
+      # `flutter create --platforms=windows` ile oluşturulacak.
+      # android/ dokunulmaz çünkü Gradle/AGP/Kotlin pin'leri zaten
+      # commit'lenmiş.
       - name: Bootstrap platforms (analyze)
         run: flutter create . --platforms=linux --project-name flutterqr
 
@@ -58,7 +58,7 @@ jobs:
         run: flutter test
 
   # -------------------------------------------------------------
-  # 2) Build matrix — Linux ve Android için debug build.
+  # 2) Build matrix — Windows, Linux ve Android için debug build.
   #    Her platform ayrı bir runner'da paralel çalışır.
   # -------------------------------------------------------------
   build:
@@ -69,6 +69,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - target: windows
+            os: windows-latest
           - target: linux
             os: ubuntu-latest
           - target: android
@@ -116,6 +118,10 @@ jobs:
       - name: Accept Android licenses
         if: matrix.target == 'android'
         run: yes | flutter doctor --android-licenses || true
+
+      - name: Build Windows (debug)
+        if: matrix.target == 'windows'
+        run: flutter build windows --debug
 
       - name: Build Linux (debug)
         if: matrix.target == 'linux'
