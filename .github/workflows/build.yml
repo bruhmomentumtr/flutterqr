@@ -131,15 +131,20 @@ jobs:
         if: matrix.target == 'android'
         run: flutter build apk --debug
 
-      # Üretilen build artefaktlarını yükle — hata olsa bile mevcut
-      # dosyaları görmek için `if: always()` kullanıyoruz.
+      # Her platform için yalnızca gerçek build çıktısını yükle; ara
+      # obj/JSON dosyalarını değil. Paths:
+      #   Windows: build/windows/x64/runner/Debug
+      #            (flutterqr.exe + plugin DLL'leri)
+      #   Linux  : build/linux/x64/debug/bundle
+      #            (flutterqr binary + lib/ icindeki shared libs)
+      #   Android: build/app/outputs/flutter-apk/app-debug.apk
+      #            (tek APK dosyasi)
+      # Hata olsa bile mevcut dosyaları yüklemek icin `if: always()`.
       - name: Upload build artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: flutterqr-${{ matrix.target }}-debug
-          path: |
-            build/**
-            !build/**/.last_build_id
+          path: ${{ matrix.target == 'windows' && 'build/windows/x64/runner/Debug' || matrix.target == 'linux' && 'build/linux/x64/debug/bundle' || matrix.target == 'android' && 'build/app/outputs/flutter-apk/app-debug.apk' || 'build' }}
           if-no-files-found: ignore
           retention-days: 7
