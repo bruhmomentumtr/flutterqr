@@ -1,0 +1,49 @@
+# Dart / Flutter
+.dart_tool/
+.flutter-plugins-dependencies
+.flutter-plugins
+.packages
+.pub-cache/
+.pub/
+build/
+.fvm/
+.metadata
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.iws
+
+# Android
+android/local.properties
+android/key.properties
+android/.gradle/
+android/app/release/
+android/app/debug/
+android/captures/
+android/.cxx/
+**/generated_plugin_registrant.cc
+**/generated_plugin_registrant.java
+
+# iOS
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/.last_build_id
+ios/Flutter/Generated.xcconfig
+ios/Flutter/ephemeral/
+ios/Flutter/flutter_export_environment.sh
+ios/Runner/GeneratedPluginRegistrant.*
+ios/ServiceDefinitions.json
+ios/Runner/Runner-Bridging-Header.h
+
+# macOS
+macos/Pods/
+macos/Flutter/GeneratedPluginRegistrant.swift
+**/Flutter/GeneratedPluginRegistrant.*
+
+# Linux / Windows
+linux/flutter/flutter_plugin_linux/
+linux/flutter/generated_plugin_registrant.cc
+windows/flutter/flutter_plugin_windows.dart
+windows/flutter/generated_plugin_registrant.cc
