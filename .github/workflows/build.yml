@@ -1,0 +1,128 @@
+name: Build
+
+# main'e itilen her commit ve her PR için tetiklenir.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  FLUTTER_VERSION: '3.24.0'
+
+jobs:
+  # -------------------------------------------------------------
+  # 1) Analiz — her platform build'inden önce hızlı bir sağlık
+  #    kontrolü. Tek runner'da çalışır, hata varsa tüm build'ler
+  #    atlanır (needs: analyze).
+  # -------------------------------------------------------------
+  analyze:
+    name: Analyze (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      # Repo sadece Android ve iOS altyapısıyla geliyor; eksik platform
+      # klasörleri (windows/, linux/) için bootstrap gerekli.
+      - name: Bootstrap platforms
+        run: flutter create . --platforms=android,linux --project-name flutterqr
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: flutter analyze
+        run: flutter analyze --no-fatal-infos
+
+  # -------------------------------------------------------------
+  # 2) Build matrix — Windows, Linux ve Android için debug build.
+  #    Her platform ayrı bir runner'da paralel çalışır.
+  # -------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.target }}
+    needs: analyze
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows
+            os: windows-latest
+          - target: linux
+            os: ubuntu-latest
+          - target: android
+            os: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+
+      # Android build'i JDK 17 gerektirir (AGP 8.x).
+      - name: Setup Java (Android)
+        if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Sadece bu matris elemanı için gereken platform klasörünü
+      # oluştur (ör. windows/ sadece Windows build'inde).
+      - name: Bootstrap platform
+        run: flutter create . --platforms=${{ matrix.target }} --project-name flutterqr
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      # Linux build için GTK ve araç zinciri bağımlılıkları.
+      - name: Install Linux build deps
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev
+
+      # Android SDK lisanslarını kabul et (ilk build'de gerekir).
+      - name: Accept Android licenses
+        if: matrix.target == 'android'
+        run: yes | flutter doctor --android-licenses || true
+
+      - name: Build Windows (debug)
+        if: matrix.target == 'windows'
+        run: flutter build windows --debug
+
+      - name: Build Linux (debug)
+        if: matrix.target == 'linux'
+        run: flutter build linux --debug
+
+      - name: Build Android (debug)
+        if: matrix.target == 'android'
+        run: flutter build apk --debug
+
+      # Üretilen build artefaktlarını yükle — hata olsa bile mevcut
+      # dosyaları görmek için `if: always()` kullanıyoruz.
+      - name: Upload build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutterqr-${{ matrix.target }}-debug
+          path: |
+            build/**
+            !build/**/.last_build_id
+          if-no-files-found: ignore
+          retention-days: 7
