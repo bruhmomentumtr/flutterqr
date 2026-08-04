@@ -7,18 +7,14 @@ on:
   pull_request:
     branches: [main]
 
-# Flutter 3.27+ zorunlu:
-# - 3.24'ün içerdiği Kotlin Gradle Plugin (1.7.x) derleyicisi,
-#   mobile_scanner 5.x ve shared_preferences_android 2.4.x gibi
-#   modern plugin'lerin Kotlin 1.9.x metadata'sıyla uyumsuz
-#   ("Incompatible classes were found in dependencies" hatası).
-# - Color.withValues API'si 3.27'de mevcut; `withOpacity` bilgilendirme
-#   amaçlı deprecation olur.
-# Windows build'i `windows-latest` (windows-2022) runner'ında çalıştırılır;
-#   Flutter 3.27+ ile üretilen CMakeLists.txt "Visual Studio 17 2022"
-#   generator kullanır ve runner'da kurulu olan VS 2022 ile eşleşir.
+# Flutter 3.44.x zorunlu:
+# - 3.27.4'ün `visual_studio.dart` mapping'inde Dev18 (VS 2026) için
+#   entry yok; flutter fallback olarak "Visual Studio 16 2019" döndürüyor
+#   ve cmake install yok diye patlıyor. 3.44.x Dev18'i bilir.
+# - Lokal geliştirme ortamı da 3.44.x olduğu için CI ile birebir aynı
+#   sürümde çalışıyor (reprodüksiyon).
 env:
-  FLUTTER_VERSION: '3.27.4'
+  FLUTTER_VERSION: '3.44.8'
 
 jobs:
   # -------------------------------------------------------------
@@ -119,50 +115,10 @@ jobs:
         if: matrix.target == 'android'
         run: yes | flutter doctor --android-licenses || true
 
-      # windows-2022 runner'ında eski VS 2019 registry marker'ları
-      # kalmış olabiliyor; vswhere bunları "Visual Studio 16 2019"
-      # generator olarak raporluyor ve cmake install yok diye patlıyor.
-      # Bilinen tüm hive'larda (HKLM 32/64-bit + HKCU) 16.x ve yolu var
-      # olmayan stale kayıtları silip flutter'ın sadece kurulu VS 2022'yi
-      # ("Visual Studio 17 2022") görmesini sağlıyoruz.
-      - name: Prune stale Visual Studio 16 2019 registry (Windows)
-        if: matrix.target == 'windows'
-        shell: pwsh
-        run: |
-          $hives = @(
-            'HKLM:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7',
-            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\SxS\VS7',
-            'HKCU:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7'
-          )
-          $removed = @()
-          foreach ($sxs in $hives) {
-            if (-not (Test-Path $sxs)) { continue }
-            Write-Host "Scanning $sxs"
-            Get-ChildItem -Path $sxs -ErrorAction SilentlyContinue | ForEach-Object {
-              $name = $_.PSChildName
-              $val = ($_.GetValue('') )
-              $pathExists = $false
-              if ($val -and (Test-Path $val)) { $pathExists = $true }
-              Write-Host "  $sxs\$name -> $val  (pathExists=$pathExists)"
-              if ($name -match '^16\.') {
-                # Hem yolu var olmayan hem de tüm 16.x kayıtları siliyoruz.
-                # VS 2022 zaten 17.x olarak işaretlenir, 16.x silmek güvenli.
-                Write-Host "    REMOVING $($_.PSPath)"
-                try {
-                  Remove-Item -Path $_.PSPath -Force -Recurse -ErrorAction Stop
-                  $removed += $_.PSPath
-                } catch {
-                  Write-Host "    ERROR: $($_.Exception.Message)"
-                }
-              }
-            }
-          }
-          Write-Host ""
-          Write-Host "==> Pruned $($removed.Count) entries total."
-          Write-Host ""
-          Write-Host "==> vswhere -all output:"
-          vswhere -all -format json 2>&1 | Out-String | Write-Host
-
+      # Windows build — Flutter 3.44.x, runner'daki VS 2026 (Dev18,
+      # `productLineVersion=18`) için doğru generator seçer; ek
+      # bir registry/hive temizliği gerekmez (vswhere zaten sadece
+      # gerçek kurulu VS 2026 install'ını görüyor).
       - name: Build Windows (debug)
         if: matrix.target == 'windows'
         run: flutter build windows --debug
