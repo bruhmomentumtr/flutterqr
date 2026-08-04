@@ -2,14 +2,11 @@
 cmake_minimum_required(VERSION 3.14)
 project(flutterqr LANGUAGES CXX)
 
-# Visual Studio generator seçimini açıkça yap. CI ortamlarında (özellikle
-# GitHub Actions `windows-2022` runner) cmake'in varsayılan olarak denediği
-# "Visual Studio 16 2019" üreticisi bu runner'da kurulu değildir ve build
-# patlar ("could not find any instance of Visual Studio"). Runner'da VS 2022
-# kurulu olduğundan açıkça "Visual Studio 17 2022" seçiyoruz.
-# Geliştirici makineleri farklı VS sürümü kullanıyorsa bu satırı
-# (ör. "Visual Studio 16 2019") düzenleyebilir.
-set(CMAKE_GENERATOR "Visual Studio 17 2022" CACHE STRING "CMake generator" FORCE)
+# Not: CMAKE_GENERATOR burada set edilemez — cmake üreticiyi CLI -G
+# flag'i veya varsayilan ile okur; set() no-op. CI'da (windows-2022
+# runner) stale VS 2019 registry kayitlari nedeniyle flutter yanlis
+# generator secebiliyor; duzeltme build.yml'de Prune stale VS 16 2019
+# registry step'i ile yapiliyor.
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.

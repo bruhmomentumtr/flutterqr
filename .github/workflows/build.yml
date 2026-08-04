@@ -119,6 +119,38 @@ jobs:
         if: matrix.target == 'android'
         run: yes | flutter doctor --android-licenses || true
 
+      # windows-2022 runner'ında eski VS 2019 registry marker'ları
+      # kalmış olabiliyor; vswhere bunları "Visual Studio 16 2019"
+      # generator olarak raporluyor ve cmake install yok diye patlıyor.
+      # Sadece 16.x ve yolu var olmayan stale kayıtları silip flutter'ın
+      # sadece kurulu VS 2022'yi ("Visual Studio 17 2022") görmesini
+      # sağlıyoruz.
+      - name: Prune stale Visual Studio 16 2019 registry (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $sxs = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7'
+          if (-not (Test-Path $sxs)) {
+            Write-Host "SXS key not found, nothing to prune."
+            exit 0
+          }
+          $removed = @()
+          Get-ChildItem -Path $sxs | ForEach-Object {
+            $name = $_.PSChildName
+            $val = ($_.GetValue('') )
+            $pathExists = ($val -and (Test-Path $val))
+            if ($name -match '^16\.') {
+              Write-Host "  $name -> $val  (pathExists=$pathExists)"
+              if (-not $pathExists) { $removed += $_.PSPath }
+            }
+          }
+          foreach ($p in $removed) {
+            Write-Host "Removing stale: $p"
+            Remove-Item -Path $p -Force
+          }
+          Write-Host "Pruned $($removed.Count) stale entries."
+          vswhere -all -format json | Out-String | Write-Host
+
       - name: Build Windows (debug)
         if: matrix.target == 'windows'
         run: flutter build windows --debug
