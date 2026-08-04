@@ -35,6 +35,20 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
+      # ~/.pub-cache (pub paket cache'i) pubspec.lock hash'i ile
+      # cache'lenir. pubspec.lock degisirse yeni cache key'e dusulur;
+      # yoksa restore-keys ile eski pub-cache'den geri yuklenir.
+      # subosito/flutter-action Flutter SDK'yi zaten kendi cache'liyor.
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            .dart_tool/package_config.json
+          key: ${{ runner.os }}-pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
       # linux/ ve windows/ klasörleri repoda yok. analyze adımında linux
       # bootstrap edilir (analyze için gerekmez ama locale testlerde
       # tutarlılık sağlar). windows/ build matrix adımında
@@ -81,6 +95,19 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
+      # ~/.pub-cache + package_config.json -> pubspec.lock hash'i ile
+      # cache'lenir. Subosito/flutter-action Flutter SDK cache'ini
+      # zaten kendi yapiyor; biz sadece pub cache'le ilgileniyoruz.
+      - name: Cache pub dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            .dart_tool/package_config.json
+          key: ${{ runner.os }}-pub-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-pub-
+
       # Android build'i JDK 17 gerektirir (AGP 8.x).
       - name: Setup Java (Android)
         if: matrix.target == 'android'
@@ -88,6 +115,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      # Gradle cache'i sadece Android build'i icin anlamli (~/.gradle/
+      # caches + ~/.gradle/wrapper). gradle/actions/setup-gradle@v4
+      # built-in gradle cache'leme sagliyor + Gradle Wrapper'i
+      # otomatik yukluyor; hersey tek adimda. PR'lar read-only cache
+      # ile korunuyor (security kural).
+      - name: Setup Gradle (Android)
+        if: matrix.target == 'android'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       # Sadece bu matris elemanı için gereken platform klasörünü
       # oluştur (ör. windows/ sadece Windows build'inde).
