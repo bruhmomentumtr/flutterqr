@@ -2,11 +2,13 @@
 cmake_minimum_required(VERSION 3.14)
 project(flutterqr LANGUAGES CXX)
 
-# Not: CMAKE_GENERATOR burada set edilemez — cmake üreticiyi CLI -G
-# flag'i veya varsayilan ile okur; set() no-op. CI'da (windows-2022
-# runner) stale VS 2019 registry kayitlari nedeniyle flutter yanlis
-# generator secebiliyor; duzeltme build.yml'de Prune stale VS 16 2019
-# registry step'i ile yapiliyor.
+# VS 2026 (MSVC 14.51+) <experimental/coroutine> header'larini hard-error'a
+# çevirdi (STL1011). permission_handler_windows 11.x bu header'lari hâlâ
+# kullaniyor. `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS` define
+# edilince error yerine deprecation warning veriliyor — MS'in kendi tarif
+# ettiği geçici çözüm. Surekli cozum: permission_handler 13.x+ ile C++20
+# <coroutine> header'ina gecmek (yeni surumler experimental kullanmiyor).
+add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
