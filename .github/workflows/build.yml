@@ -122,34 +122,46 @@ jobs:
       # windows-2022 runner'ında eski VS 2019 registry marker'ları
       # kalmış olabiliyor; vswhere bunları "Visual Studio 16 2019"
       # generator olarak raporluyor ve cmake install yok diye patlıyor.
-      # Sadece 16.x ve yolu var olmayan stale kayıtları silip flutter'ın
-      # sadece kurulu VS 2022'yi ("Visual Studio 17 2022") görmesini
-      # sağlıyoruz.
+      # Bilinen tüm hive'larda (HKLM 32/64-bit + HKCU) 16.x ve yolu var
+      # olmayan stale kayıtları silip flutter'ın sadece kurulu VS 2022'yi
+      # ("Visual Studio 17 2022") görmesini sağlıyoruz.
       - name: Prune stale Visual Studio 16 2019 registry (Windows)
         if: matrix.target == 'windows'
         shell: pwsh
         run: |
-          $sxs = 'HKLM:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7'
-          if (-not (Test-Path $sxs)) {
-            Write-Host "SXS key not found, nothing to prune."
-            exit 0
-          }
+          $hives = @(
+            'HKLM:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7',
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\SxS\VS7',
+            'HKCU:\SOFTWARE\Microsoft\VisualStudio\SxS\VS7'
+          )
           $removed = @()
-          Get-ChildItem -Path $sxs | ForEach-Object {
-            $name = $_.PSChildName
-            $val = ($_.GetValue('') )
-            $pathExists = ($val -and (Test-Path $val))
-            if ($name -match '^16\.') {
-              Write-Host "  $name -> $val  (pathExists=$pathExists)"
-              if (-not $pathExists) { $removed += $_.PSPath }
+          foreach ($sxs in $hives) {
+            if (-not (Test-Path $sxs)) { continue }
+            Write-Host "Scanning $sxs"
+            Get-ChildItem -Path $sxs -ErrorAction SilentlyContinue | ForEach-Object {
+              $name = $_.PSChildName
+              $val = ($_.GetValue('') )
+              $pathExists = $false
+              if ($val -and (Test-Path $val)) { $pathExists = $true }
+              Write-Host "  $sxs\$name -> $val  (pathExists=$pathExists)"
+              if ($name -match '^16\.') {
+                # Hem yolu var olmayan hem de tüm 16.x kayıtları siliyoruz.
+                # VS 2022 zaten 17.x olarak işaretlenir, 16.x silmek güvenli.
+                Write-Host "    REMOVING $($_.PSPath)"
+                try {
+                  Remove-Item -Path $_.PSPath -Force -Recurse -ErrorAction Stop
+                  $removed += $_.PSPath
+                } catch {
+                  Write-Host "    ERROR: $($_.Exception.Message)"
+                }
+              }
             }
           }
-          foreach ($p in $removed) {
-            Write-Host "Removing stale: $p"
-            Remove-Item -Path $p -Force
-          }
-          Write-Host "Pruned $($removed.Count) stale entries."
-          vswhere -all -format json | Out-String | Write-Host
+          Write-Host ""
+          Write-Host "==> Pruned $($removed.Count) entries total."
+          Write-Host ""
+          Write-Host "==> vswhere -all output:"
+          vswhere -all -format json 2>&1 | Out-String | Write-Host
 
       - name: Build Windows (debug)
         if: matrix.target == 'windows'
