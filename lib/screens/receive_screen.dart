@@ -62,8 +62,8 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
 
   Future<void> _startConnection() async {
     final status = await _cameraService.ensurePermission();
+    if (!mounted) return;
     if (status != CameraStatus.granted) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -78,6 +78,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
     }
 
     final pick = await showQualityPickerDialog(context);
+    if (!mounted) return;
     if (pick == null) return;
 
     final engine = TransferEngine(
@@ -383,7 +384,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
           MobileScanner(
             controller: controller,
             onDetect: onDetect,
-            errorBuilder: (context, error) {
+            errorBuilder: (context, error, child) {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),

@@ -43,11 +43,8 @@ class CameraService {
     return MobileScannerController(
       detectionSpeed: detectionSpeed,
       formats: const [BarcodeFormat.qrCode],
-      // Sadece kare ortalama bölgesine odaklanarak kötü kameralarda
-      // başarı oranını artırır.
-      detectionOverlay: false,
       // Çözünürlük/FPS istekleri (cihaz destekliyorsa uygulanır).
-      // Not: mobile_scanner şu an doğrudan çözünürlük parametresi sunmuyor;
+      // Not: mobile_scanner 5.x doğrudan çözünürlük parametresi sunmuyor;
       // aşağıdaki yorum satırları referans olarak bırakıldı.
       // resolution: Resolution(quality.width, quality.height),
       // fps: quality.fps,

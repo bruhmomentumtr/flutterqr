@@ -5,6 +5,8 @@
 /// aktarım hızını buna göre ayarlar.
 library;
 
+import 'camera_quality.dart';
+
 class ConnectionInfo {
   const ConnectionInfo({
     required this.deviceId,
@@ -32,6 +34,12 @@ class ConnectionInfo {
   final int timestamp;
 
   String get resolution => '$width x $height';
+
+  /// Kare başına QR yenileme periyodu (ms).
+  int get frameIntervalMs => (1000 / fps).round();
+
+  /// Verici için, karşı tarafın kalitesinden türetilen veri parçası boyutu.
+  int get chunkBytes => CameraQualityPresets.fromId(qualityId).chunkBytes;
 
   Map<String, dynamic> toJson() => {
         'deviceId': deviceId,

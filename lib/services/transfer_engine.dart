@@ -215,7 +215,7 @@ class TransferEngine extends ChangeNotifier {
     }
 
     final start = _nextChunkIndex * chunkSize;
-    final end = (start + chunkSize).clamp(0, payload.length);
+    final end = (start + chunkSize).clamp(0, payload.length).toInt();
     final slice = payload.sublist(start, end);
 
     final packet = buildDataPacket(
@@ -239,7 +239,7 @@ class TransferEngine extends ChangeNotifier {
 
   void _scheduleFinalFrame() {
     // Bitiş karesini ~3 saniye daha yayınla ki tarayıcı kaçırmasın.
-    Timer(Duration(seconds: 3), () {
+    Timer(const Duration(seconds: 3), () {
       if (_phase == TransferPhase.sendingData) {
         _setPhase(TransferPhase.done, 'Aktarım tamamlandı.');
         stopAllTimers();

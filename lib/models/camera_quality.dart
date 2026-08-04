@@ -83,13 +83,9 @@ class CameraQuality {
   /// Kare süresi (milisaniye) - verici için QR yenileme periyodu.
   int get frameIntervalMs => (1000 / fps).round();
 
-  /// Kullanıcının seçtiği kaliteyi çözünürlük metninden parse eder.
-  static CameraQuality fromId(String id) {
-    return CameraQuality.values.firstWhere(
-      (q) => q.id == id,
-      orElse: () => CameraQuality.normalQuality,
-    );
-  }
+  /// Kullanıcının seçtiği kaliteyi kimliğinden çözer.
+  /// (Asıl implementasyon [CameraQualityPresets.fromId] üzerindedir.)
+  static CameraQuality fromId(String id) => CameraQualityPresets.fromId(id);
 }
 
 /// Hazır kalite profilleri. "badCamera" en garantili moddur.
@@ -151,4 +147,10 @@ class CameraQualityPresets {
     normalQuality,
     highQuality,
   ];
+
+  /// Kimlikten kalite döndürür (yardımcı).
+  static CameraQuality fromId(String id) => values.firstWhere(
+        (q) => q.id == id,
+        orElse: () => normalQuality,
+      );
 }

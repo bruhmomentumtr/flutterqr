@@ -10,7 +10,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -65,8 +64,8 @@ class _SendScreenState extends State<SendScreen> {
 
   Future<void> _startConnection() async {
     final status = await _cameraService.ensurePermission();
+    if (!mounted) return;
     if (status != CameraStatus.granted) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -81,6 +80,7 @@ class _SendScreenState extends State<SendScreen> {
     }
 
     final pick = await showQualityPickerDialog(context);
+    if (!mounted) return;
     if (pick == null) return; // İptal
 
     final engine = TransferEngine(
@@ -89,7 +89,6 @@ class _SendScreenState extends State<SendScreen> {
     );
     final data = Uint8List.fromList(utf8.encode(_textController.text));
     if (data.isEmpty) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Gönderilecek metin boş olamaz.')),
       );
@@ -362,7 +361,7 @@ class _SendScreenState extends State<SendScreen> {
           MobileScanner(
             controller: controller,
             onDetect: onDetect,
-            errorBuilder: (context, error) {
+            errorBuilder: (context, error, child) {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(16),

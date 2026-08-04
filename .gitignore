@@ -24,7 +24,7 @@ android/app/debug/
 android/captures/
 android/.cxx/
 **/generated_plugin_registrant.cc
-**/generated_plugin_registrant.java
+**/GeneratedPluginRegistrant.java
 
 # iOS
 ios/Pods/
