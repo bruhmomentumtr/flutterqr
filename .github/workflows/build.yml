@@ -29,10 +29,14 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
-      # Repo sadece Android ve iOS altyapısıyla geliyor; eksik platform
-      # klasörleri (windows/, linux/) için bootstrap gerekli.
-      - name: Bootstrap platforms
-        run: flutter create . --platforms=android,linux --project-name flutterqr
+      # linux/ ve windows/ klasörleri repoda yok — analyze adımında
+      # sadece linux klasörünü bootstrap etmemiz yeterli (CI'daki Flutter
+      # 3.24 ile oluşturulacak; böylece Windows/Linux build adımlarındaki
+      # `flutter create` tutarlı kalır). android/ dokunulmaz çünkü
+      # yerel makinelerdeki `flutter create` (Flutter 3.44) AGP/Kotlin
+      # sürümlerini Flutter 3.24 ile uyumsuz olacak şekilde yazabiliyor.
+      - name: Bootstrap platforms (analyze)
+        run: flutter create . --platforms=linux --project-name flutterqr
 
       - name: Get dependencies
         run: flutter pub get
@@ -96,6 +100,17 @@ jobs:
             pkg-config \
             libgtk-3-dev \
             liblzma-dev
+
+      # Windows build için MSVC derleyici ortamı. Flutter Windows
+      # build'i cmake kullanır ve CMake'in cl.exe'yi bulabilmesi için
+      # Visual Studio Development Environment değişkenleri gerekir.
+      # `windows-latest` runner'da VS Build Tools var fakat env setup
+      # otomatik değil — `ilammy/msvc-dev-cmd` vswhere ile düzenler.
+      - name: Setup MSVC (Windows)
+        if: matrix.target == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
       # Android SDK lisanslarını kabul et (ilk build'de gerekir).
       - name: Accept Android licenses
