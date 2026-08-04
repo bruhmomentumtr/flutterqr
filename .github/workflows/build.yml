@@ -7,8 +7,18 @@ on:
   pull_request:
     branches: [main]
 
+# Flutter 3.27+ zorunlu:
+# - 3.24'ün içerdiği Kotlin Gradle Plugin (1.7.x) derleyicisi,
+#   mobile_scanner 5.x ve shared_preferences_android 2.4.x gibi
+#   modern plugin'lerin Kotlin 1.9.x metadata'sıyla uyumsuz
+#   ("Incompatible classes were found in dependencies" hatası).
+# - Color.withValues API'si 3.27'de mevcut; `withOpacity` bilgilendirme
+#   amaçlı deprecation olur.
+# - Ek olarak Windows runner desteği (windows-2022 / windows-2019 artık
+#   Flutter'ın ihtiyaç duyduğu VS 2019 üreticisini içermiyor) — Windows
+#   build'i CI'dan çıkarıldı, geliştirici makinesinde yapılabilir.
 env:
-  FLUTTER_VERSION: '3.24.0'
+  FLUTTER_VERSION: '3.27.4'
 
 jobs:
   # -------------------------------------------------------------
@@ -44,8 +54,11 @@ jobs:
       - name: flutter analyze
         run: flutter analyze --no-fatal-infos
 
+      - name: flutter test
+        run: flutter test
+
   # -------------------------------------------------------------
-  # 2) Build matrix — Windows, Linux ve Android için debug build.
+  # 2) Build matrix — Linux ve Android için debug build.
   #    Her platform ayrı bir runner'da paralel çalışır.
   # -------------------------------------------------------------
   build:
@@ -56,8 +69,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: windows
-            os: windows-latest
           - target: linux
             os: ubuntu-latest
           - target: android
@@ -101,25 +112,10 @@ jobs:
             libgtk-3-dev \
             liblzma-dev
 
-      # Windows build için MSVC derleyici ortamı. Flutter Windows
-      # build'i cmake kullanır ve CMake'in cl.exe'yi bulabilmesi için
-      # Visual Studio Development Environment değişkenleri gerekir.
-      # `windows-latest` runner'da VS Build Tools var fakat env setup
-      # otomatik değil — `ilammy/msvc-dev-cmd` vswhere ile düzenler.
-      - name: Setup MSVC (Windows)
-        if: matrix.target == 'windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
       # Android SDK lisanslarını kabul et (ilk build'de gerekir).
       - name: Accept Android licenses
         if: matrix.target == 'android'
         run: yes | flutter doctor --android-licenses || true
-
-      - name: Build Windows (debug)
-        if: matrix.target == 'windows'
-        run: flutter build windows --debug
 
       - name: Build Linux (debug)
         if: matrix.target == 'linux'

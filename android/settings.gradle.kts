@@ -19,11 +19,11 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // Flutter 3.24 uyumlu AGP ve Kotlin sürümleri (Gradle 8.3 ile eşleşir).
-    // Daha yeni sürümler Flutter 3.24'ün flutter_tools/gradle groovy
-    // dosyasındaki `groovy.xml.QName` import'unu yükleyemez (Groovy 4'te kaldırıldı).
-    id("com.android.application") version "8.1.0" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.20" apply false
+    // Flutter 3.27 varsayılanları: Gradle 8.9, AGP 8.7.0, Kotlin 1.9.24.
+    // Bu sürümler mobile_scanner 5.x ve shared_preferences_android 2.4.x
+    // gibi Kotlin 1.9.x ile derlenmiş plugin'lerle uyumlu.
+    id("com.android.application") version "8.7.0" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
 }
 
 include(":app")
