@@ -24,6 +24,7 @@ enum CameraStatus {
   granted,
   denied,
   permanentlyDenied,
+
   /// Platform bu özelliği desteklemiyor (örn. Linux/Windows).
   unsupported,
 }
@@ -45,6 +46,22 @@ class CameraService {
     if (result.isGranted) return CameraStatus.granted;
     if (result.isPermanentlyDenied) return CameraStatus.permanentlyDenied;
     return CameraStatus.denied;
+  }
+
+  /// Windows canlı kamera modu (`camera_windows`) için izin kontrolü.
+  /// `camera_windows` kendi içinde Media Foundation üzerinden cihaz
+  /// erişimi ister; burada platform desteği varsa granted döndürürüz,
+  /// asıl izin diyaloğu `availableCameras()` çağrısında sistem
+  /// tarafından tetiklenir.
+  ///
+  /// Desteklenmeyen platformlarda `CameraStatus.unsupported` döner.
+  /// Hata durumları (kullanıcı reddi, cihaz yok) widget içinde
+  /// `CameraException` ile yakalanır.
+  Future<CameraStatus> ensureLiveCamera() async {
+    if (!platformCaps.isSupported(PlatformFeature.liveCamera)) {
+      return CameraStatus.unsupported;
+    }
+    return CameraStatus.granted;
   }
 
   /// Kalite profiline göre bir [MobileScannerController] üretir.

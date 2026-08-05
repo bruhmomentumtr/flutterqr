@@ -27,9 +27,17 @@ enum PlatformFeature {
   /// Canlı kamera ile QR tarama (mobile_scanner gerektirir).
   ///
   /// Mobil/macOS/web'de tam destek; Windows/Linux'ta `mobile_scanner`
-  /// mevcut olmadığı için `false` döner. Bu platformlarda [imageQr]
-  /// kullanılabilir.
+  /// mevcut olmadığı için `false` döner. Bu platformlarda [liveCamera]
+  /// (yalnızca Windows) veya [imageQr] kullanılabilir.
   cameraQr,
+
+  /// Windows masaüstünde `camera_windows` paketi ile canlı kamera
+  /// önizleme. Frame streaming olmadığı için periyodik `takePicture()`
+  /// snapshot + ZXing decode ile QR çözülür.
+  ///
+  /// Şu an yalnızca Windows'ta `true`. Linux için resmi federated
+  /// camera implementation'ı yok; orada [imageQr] devreye girer.
+  liveCamera,
 
   /// Image/bytes tabanlı QR çözümleme (flutter_zxing gerektirir).
   ///
@@ -47,6 +55,8 @@ class PlatformCapabilities {
     switch (feature) {
       case PlatformFeature.cameraQr:
         return _cameraQrSupported;
+      case PlatformFeature.liveCamera:
+        return _liveCameraSupported;
       case PlatformFeature.imageQr:
         return _imageQrSupported;
     }
@@ -83,6 +93,20 @@ class PlatformCapabilities {
     }
   }
 
+  /// `camera_windows` paketi flutter.dev tarafından yayınlanmış
+  /// federated implementation. Yalnızca Windows'ta aktive olur;
+  /// diğer platformlarda compile-time'da hata vermemesi için
+  /// runtime'da false dönüyoruz.
+  bool get _liveCameraSupported {
+    if (kIsWeb) return false;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.windows:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /// Kullanıcıya gösterilecek, bu özelliğin neden çalışmadığını
   /// açıklayan kısa mesaj.
   String unsupportedReason(PlatformFeature feature) {
@@ -92,8 +116,8 @@ class PlatformCapabilities {
         if (kIsWeb) return 'Web önizlemesinde kamera kullanılamıyor.';
         switch (defaultTargetPlatform) {
           case TargetPlatform.windows:
-            return 'Windows için canlı kamera altyapısı yok. '
-                'QR görüntüsünü dosya olarak seçebilirsiniz.';
+            return 'mobile_scanner Windows için desteklenmiyor. '
+                'camera_windows canlı kamera sağlar.';
           case TargetPlatform.linux:
             return 'Linux için canlı kamera paketi mevcut değil. '
                 'QR görüntüsünü dosya olarak seçebilirsiniz.';
@@ -102,14 +126,28 @@ class PlatformCapabilities {
           default:
             return 'Bu platformda kamera desteklenmiyor.';
         }
+      case PlatformFeature.liveCamera:
+        if (kIsWeb) return 'Web önizlemesinde kamera kullanılamıyor.';
+        switch (defaultTargetPlatform) {
+          case TargetPlatform.linux:
+            return 'Linux için canlı kamera paketi yok. '
+                'QR görüntüsünü dosya olarak seçin.';
+          default:
+            return 'Canlı kamera bu platformda yok. '
+                'QR görüntüsünü dosya olarak seçin.';
+        }
       case PlatformFeature.imageQr:
         return 'Image-based QR çözümleme mevcut değil.';
     }
   }
 
   /// Verilen özellik için "kullanıcı nasıl aktarım yapabilir" kısa
-  /// talimatı. UI footer'ında kullanılır.
+  /// talimatı. UI footer'ında kullanılır. Öncelik sırası:
+  /// liveCamera > cameraQr > imageQr.
   String scannerHint() {
+    if (_liveCameraSupported) {
+      return 'Canlı kamera (camera_windows) ile QR tarama.';
+    }
     if (_cameraQrSupported) {
       return 'Canlı kamera ile QR tarama.';
     }

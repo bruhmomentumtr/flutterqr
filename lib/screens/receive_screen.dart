@@ -23,6 +23,7 @@ import '../services/camera_service.dart';
 import '../services/transfer_engine.dart';
 import '../utils/platform_capabilities.dart';
 import '../widgets/image_qr_scanner.dart';
+import '../widgets/live_camera_scanner.dart';
 import '../widgets/quality_picker.dart';
 import '../widgets/qr_display.dart';
 import '../widgets/status_panel.dart';
@@ -66,34 +67,40 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   }
 
   Future<void> _startConnection() async {
-    final status = await _cameraService.ensurePermission();
-    if (!mounted) return;
-    if (status == CameraStatus.unsupported) {
-      // Masaüstünde image-based tarama kullanılabilir; bilgilendir.
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Canlı kamera yok; QR görüntüsünü dosya olarak seçeceksiniz.\n'
-            '${platformCaps.scannerHint()}',
+    // liveCamera modunda mobile_scanner hiç kullanılmaz; permission'a
+    // gerek yok. Direkt geç.
+    if (!platformCaps.isSupported(PlatformFeature.liveCamera)) {
+      final status = await _cameraService.ensurePermission();
+      if (!mounted) return;
+      if (status == CameraStatus.unsupported) {
+        // Masaüstünde image-based tarama kullanılabilir; bilgilendir.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Canlı kamera yok; QR görüntüsünü dosya olarak seçeceksiniz.\n'
+              '${platformCaps.scannerHint()}',
+            ),
+            duration: const Duration(seconds: 5),
           ),
-          duration: const Duration(seconds: 5),
-        ),
-      );
-      // unsupported olsa da flow'a devam — ImageQrScanner kullanılır.
-    }
-    if (status != CameraStatus.granted &&
-        status != CameraStatus.unsupported) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            status == CameraStatus.permanentlyDenied
-                ? 'Kamera izni kalıcı olarak reddedildi. '
-                    'Ayarlardan izin verin.'
-                : 'Kamera izni verilmedi.',
+        );
+      }
+      if (status != CameraStatus.granted &&
+          status != CameraStatus.unsupported) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              status == CameraStatus.permanentlyDenied
+                  ? 'Kamera izni kalıcı olarak reddedildi. '
+                      'Ayarlardan izin verin.'
+                  : 'Kamera izni verilmedi.',
+            ),
           ),
-        ),
-      );
-      return;
+        );
+        return;
+      }
+    } else {
+      // Windows liveCamera modu — izin yok, kamera başlatılır.
+      if (!mounted) return;
     }
 
     final pick = await showQualityPickerDialog(context);
@@ -123,7 +130,9 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
       if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
         _startScanner();
       }
-      // Desktop'ta scanner yok; ImageQrScanner zaten UI'da gösteriliyor.
+      // liveCamera modunda LiveCameraScanner kendi state'ini yönetir;
+      // _startScanner burada bir şey yapmaz. imageQr modunda ise
+      // ImageQrScanner UI'da zaten gösteriliyor.
     }
     if (phase == TransferPhase.done) {
       _stopScanner();
@@ -147,6 +156,8 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   bool _pinDialogOpen = false;
 
   void _startScanner() {
+    // liveCamera modunda LiveCameraScanner widget'ı kendi controller'ını
+    // yönetir; burada sadece mobile_scanner tabanlı tarama başlatılır.
     if (!platformCaps.isSupported(PlatformFeature.cameraQr)) return;
     final controller = _cameraService.buildController(_engine!.localQuality);
     _scannerController = controller;
@@ -172,6 +183,13 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
       engine.onReceiverDetectedQr(raw);
       _haptic();
     }
+  }
+
+  /// Image-based + LiveCamera tarayıcıların ortak decode callback'i.
+  /// QR metni geldiğinde engine'e besler ve haptic verir.
+  void _onQrDecoded(String raw) {
+    _engine?.onReceiverDetectedQr(raw);
+    _haptic();
   }
 
   void _onSenderScannedMe() {
@@ -368,21 +386,34 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
           ),
         );
       case TransferPhase.scanningAck:
+        // Öncelik sırası:
+        //   1) liveCamera   → Windows'ta camera_windows ile canlı tarama
+        //   2) cameraQr     → Mobil/macOS/web'de mobile_scanner
+        //   3) imageQr      → Tüm desktop fallback: dosya seçici + ZXing
+        if (platformCaps.isSupported(PlatformFeature.liveCamera)) {
+          return _buildLiveScanner(
+            hint: 'Vericinin QR kodu hedef alana getirin.',
+          );
+        }
         if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
           return _buildScanner(
             onDetect: _onQrDetected,
             hint: 'Vericinin QR kodu hedef alana getirin.',
           );
         }
-        // Masaüstü: image-based.
+        // Masaüstü fallback: image-based.
         return ImageQrScanner(
-          onDecoded: (raw) {
-            _engine?.onReceiverDetectedQr(raw);
-            _haptic();
-          },
+          onDecoded: _onQrDecoded,
           hintText: 'Vericinin QR\'ını içeren görüntüyü seçin',
         );
       case TransferPhase.receivingData:
+        if (platformCaps.isSupported(PlatformFeature.liveCamera)) {
+          return _buildLiveScanner(
+            hint: 'Veri kareleri taranıyor. Verici sizin FPS\'inize göre '
+                'QR yeniliyor.',
+            allowMultiple: true,
+          );
+        }
         if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
           return _buildScanner(
             onDetect: _onQrDetected,
@@ -392,10 +423,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
         }
         // Masaüstü: image-based tarama devam ediyor.
         return ImageQrScanner(
-          onDecoded: (raw) {
-            _engine?.onReceiverDetectedQr(raw);
-            _haptic();
-          },
+          onDecoded: _onQrDecoded,
           hintText: 'Veri karelerinin görüntülerini seçin',
           allowMultiple: true,
         );
@@ -462,9 +490,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
                               const SizedBox(width: 8),
                               Text(
                                 'Metin ${i + 1}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall,
+                                style: Theme.of(context).textTheme.titleSmall,
                               ),
                               const Spacer(),
                               IconButton(
@@ -473,8 +499,7 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
                                   Clipboard.setData(
                                     ClipboardData(text: texts[i]),
                                   );
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(
+                                  ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                       content: Text('Panoya kopyalandı.'),
                                     ),
@@ -602,6 +627,42 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Windows canlı kamera için scanner widget. `MobileScanner` yerine
+  /// `LiveCameraScanner` (camera_windows + takePicture polling + ZXing)
+  /// kullanır. Tarama state'i widget'ın kendisinde; burada sadece
+  /// UI sarmalayıcı ve alt metin yer alır.
+  Widget _buildLiveScanner({
+    required String hint,
+    bool allowMultiple = false,
+  }) {
+    return Column(
+      children: [
+        Expanded(child: _liveScannerWidget(allowMultiple)),
+        Container(
+          padding: const EdgeInsets.all(8),
+          color: Colors.black87,
+          width: double.infinity,
+          child: Text(
+            hint,
+            style: const TextStyle(color: Colors.white),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Her phase değişiminde yeni widget oluştur (state reset için).
+  /// Key olarak phase'i kullanmak, allowMultiple değiştiğinde
+  /// `LiveCameraScanner` state'inin sıfırlanmasını garantiler.
+  Widget _liveScannerWidget(bool allowMultiple) {
+    return LiveCameraScanner(
+      key: ValueKey('live-${_engine?.phase.name}-$allowMultiple'),
+      onDecoded: _onQrDecoded,
+      allowMultiple: allowMultiple,
     );
   }
 

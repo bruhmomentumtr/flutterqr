@@ -42,5 +42,42 @@ void main() {
         expect(caps.unsupportedReason(PlatformFeature.cameraQr), isEmpty);
       }
     });
+
+    test('liveCamera: Windows dışındaki platformlarda false döner', () {
+      const caps = PlatformCapabilities();
+      final isWin = defaultTargetPlatform == TargetPlatform.windows;
+      expect(caps.isSupported(PlatformFeature.liveCamera), isWin);
+    });
+
+    test('liveCamera: unsupportedReason dolu döner', () {
+      const caps = PlatformCapabilities();
+      if (!caps.isSupported(PlatformFeature.liveCamera)) {
+        // Linux/Fuchsia/Android/iOS/macOS/web'de dolu mesaj beklenir.
+        expect(
+          caps.unsupportedReason(PlatformFeature.liveCamera),
+          isNotEmpty,
+        );
+      } else {
+        expect(caps.unsupportedReason(PlatformFeature.liveCamera), isEmpty);
+      }
+    });
+
+    test('scannerHint: öncelik liveCamera > cameraQr > imageQr', () {
+      const caps = PlatformCapabilities();
+      final hint = caps.scannerHint();
+      expect(hint, isNotEmpty);
+      final isLive = caps.isSupported(PlatformFeature.liveCamera);
+      final isCam = caps.isSupported(PlatformFeature.cameraQr);
+      final isImg = caps.isSupported(PlatformFeature.imageQr);
+      if (isLive) {
+        expect(hint, contains('camera_windows'));
+      } else if (isCam) {
+        expect(hint, contains('Canlı kamera'));
+      } else if (isImg) {
+        expect(hint, contains('image-based'));
+      } else {
+        expect(hint, contains('desteklenmiyor'));
+      }
+    });
   });
 }

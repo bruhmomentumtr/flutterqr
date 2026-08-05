@@ -53,7 +53,8 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!platformCaps.isSupported(PlatformFeature.cameraQr))
+              if (!platformCaps.isSupported(PlatformFeature.cameraQr) &&
+                  !platformCaps.isSupported(PlatformFeature.liveCamera))
                 _UnsupportedPlatformBanner(),
               const SizedBox(height: 12),
               Icon(
@@ -108,22 +109,29 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// Canlı kamera yoksa (örn. Windows/Linux masaüstü) kullanıcıyı
-/// image-based QR çözümleme moduna yönlendiren bilgilendirme bandı.
-/// Bu platformda mobil_scanner çalışmıyor; alıcı taraf QR görüntüsünü
-/// dosya olarak seçerek tarama yapabilir.
+/// Platform desteğiyle ilgili kullanıcıyı bilgilendiren banner.
+///
+/// Üç mod:
+///   1) liveCamera destekli (örn. Windows) → banner gizli, canlı
+///      tarama tam destekleniyor.
+///   2) liveCamera yok + imageQr var → bilgilendirme tonu; alıcı
+///      QR görüntüsünü dosya olarak seçerek tarama yapabilir.
+///   3) liveCamera yok + imageQr yok → hata tonu, destek yok.
 class _UnsupportedPlatformBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final hasImageQr =
-        platformCaps.isSupported(PlatformFeature.imageQr);
-    // Görüntü tabanlı tarama varsa bilgilendirme; yoksa hata tonu.
+    final hasLiveCamera = platformCaps.isSupported(PlatformFeature.liveCamera);
+    // liveCamera varsa banner hiç gösterilmiyor; bu noktaya sadece
+    // liveCamera=false olduğunda varılır.
+    if (hasLiveCamera) return const SizedBox.shrink();
+    final hasImageQr = platformCaps.isSupported(PlatformFeature.imageQr);
     final bg = hasImageQr ? cs.tertiaryContainer : cs.errorContainer;
     final fg = hasImageQr ? cs.onTertiaryContainer : cs.onErrorContainer;
     final icon = hasImageQr ? Icons.info_outline : Icons.warning_amber;
     final headline = hasImageQr
-        ? 'Canlı kamera yok — görüntüden QR okuma kullanılabilir.'
+        ? 'Bu platformda canlı kamera yok — görüntüden QR okuma '
+            'kullanılabilir.'
         : 'Kamera bu platformda kullanılamıyor '
             '(${platformCaps.currentPlatformLabel}).';
     return Container(
