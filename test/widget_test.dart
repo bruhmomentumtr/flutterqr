@@ -24,8 +24,11 @@ void main() {
     expect(find.text('FlutterQR'), findsWidgets);
     expect(find.text('Veri Gönder'), findsOneWidget);
     expect(find.text('Veri Al'), findsOneWidget);
-    expect(find.text('Verici, alıcının kamera FPS\'i kadar hızda QR yeniler.'),
-        findsOneWidget);
+    // Footer metni iki satıra bölündü; sadece başlangıç kısmını kontrol et.
+    expect(
+      find.textContaining("Verici, alıcının kamera FPS"),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Ayarlar ekranına gidilebiliyor', (WidgetTester tester) async {

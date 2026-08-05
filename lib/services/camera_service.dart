@@ -1,5 +1,14 @@
 /// Kamera servisi: kamera izinlerini yönetir ve `mobile_scanner`
 /// denetleyicisini kalite profiline göre yapılandırır.
+///
+/// Platform desteği
+/// ----------------
+/// `mobile_scanner` paketi yalnızca Android, iOS, macOS ve web için
+/// kamera implementasyonu sağlar. Windows / Linux'ta
+/// `MobileScannerController` çağrıları ya exception atar ya da
+/// hiç görüntü üretmez. Bu sınıf, platform desteği olmadığında
+/// `CameraStatus.unsupported` döner; UI tarafı bunu kullanıcıya
+/// bildirir.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -7,13 +16,27 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../models/camera_quality.dart';
+import '../utils/platform_capabilities.dart';
 
 /// Kamera durumu.
-enum CameraStatus { unknown, granted, denied, permanentlyDenied }
+enum CameraStatus {
+  unknown,
+  granted,
+  denied,
+  permanentlyDenied,
+  /// Platform bu özelliği desteklemiyor (örn. Linux/Windows).
+  unsupported,
+}
 
 class CameraService {
   /// Kamera iznini iste, sonucu döndür.
+  ///
+  /// Desteklenmeyen platformlarda (Linux/Windows) hata fırlatmaz;
+  /// `CameraStatus.unsupported` döner.
   Future<CameraStatus> ensurePermission() async {
+    if (!platformCaps.isSupported(PlatformFeature.cameraQr)) {
+      return CameraStatus.unsupported;
+    }
     final current = await Permission.camera.status;
     if (current.isGranted) return CameraStatus.granted;
     if (current.isPermanentlyDenied) return CameraStatus.permanentlyDenied;
@@ -26,14 +49,14 @@ class CameraService {
 
   /// Kalite profiline göre bir [MobileScannerController] üretir.
   ///
-  /// [quality] hedef çözünürlük ve FPS'i belirler; denetleyiciye de bu
-  /// bilgiler aktarılır. Ancak kameranın gerçek kapasitesi cihaza bağlıdır
-  /// — bu ayarlar "istek" niteliğindedir. `mobile_scanner` arka planda
-  /// platforma uygun en yakın değeri seçer.
+  /// Desteklenmeyen platformda [UnsupportedError] fırlatır; UI bu
+  /// hatayı yakalayarak kullanıcıya mesaj göstermelidir.
   MobileScannerController buildController(CameraQuality quality) {
-    // mobile_scanner v5+ DetectionSpeed enum kullanır.
-    // Çok yavaş profilde "noDuplicates" + düşük FPS davranışı tercih edilir
-    // — her karede yeniden tarama yapmaz, böylece kötü kameralarda CPU yükü azalır.
+    if (!platformCaps.isSupported(PlatformFeature.cameraQr)) {
+      throw UnsupportedError(
+        platformCaps.unsupportedReason(PlatformFeature.cameraQr),
+      );
+    }
     final detectionSpeed = switch (quality.id) {
       'badCamera' => DetectionSpeed.noDuplicates,
       'lowQuality' => DetectionSpeed.normal,

@@ -1,9 +1,13 @@
 /// Uygulamanın ana ekranı. Kullanıcı burada "Veri Gönder", "Veri Al"
 /// ve "Ayarlar" seçeneklerinden birini seçer.
+///
+/// Desteklenmeyen platformlarda (örn. Windows/Linux için kamera yok)
+/// üst tarafta uyarı banner'ı gösterilir.
 library;
 
 import 'package:flutter/material.dart';
 
+import '../utils/platform_capabilities.dart';
 import 'receive_screen.dart';
 import 'send_screen.dart';
 import 'settings_screen.dart';
@@ -49,6 +53,8 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (!platformCaps.isSupported(PlatformFeature.cameraQr))
+                _UnsupportedPlatformBanner(),
               const SizedBox(height: 12),
               Icon(
                 Icons.qr_code_2,
@@ -88,14 +94,68 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              const Text(
-                'Verici, alıcının kamera FPS\'i kadar hızda QR yeniler.',
-                style: TextStyle(fontStyle: FontStyle.italic),
+              Text(
+                'Verici, alıcının kamera FPS\'i kadar hızda QR yeniler.\n'
+                'Platform: ${platformCaps.currentPlatformLabel}',
+                style: const TextStyle(fontStyle: FontStyle.italic),
                 textAlign: TextAlign.center,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Canlı kamera yoksa (örn. Windows/Linux masaüstü) kullanıcıyı
+/// image-based QR çözümleme moduna yönlendiren bilgilendirme bandı.
+/// Bu platformda mobil_scanner çalışmıyor; alıcı taraf QR görüntüsünü
+/// dosya olarak seçerek tarama yapabilir.
+class _UnsupportedPlatformBanner extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hasImageQr =
+        platformCaps.isSupported(PlatformFeature.imageQr);
+    // Görüntü tabanlı tarama varsa bilgilendirme; yoksa hata tonu.
+    final bg = hasImageQr ? cs.tertiaryContainer : cs.errorContainer;
+    final fg = hasImageQr ? cs.onTertiaryContainer : cs.onErrorContainer;
+    final icon = hasImageQr ? Icons.info_outline : Icons.warning_amber;
+    final headline = hasImageQr
+        ? 'Canlı kamera yok — görüntüden QR okuma kullanılabilir.'
+        : 'Kamera bu platformda kullanılamıyor '
+            '(${platformCaps.currentPlatformLabel}).';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: fg),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  headline,
+                  style: TextStyle(
+                    color: fg,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  platformCaps.scannerHint(),
+                  style: TextStyle(color: fg),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

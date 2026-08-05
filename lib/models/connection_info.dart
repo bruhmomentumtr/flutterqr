@@ -15,6 +15,8 @@ class ConnectionInfo {
     required this.height,
     required this.fps,
     required this.timestamp,
+    this.useEncryption = false,
+    this.saltB64,
   });
 
   /// Tek seferlik oturum/cihaz kimliği (UUID).
@@ -33,6 +35,15 @@ class ConnectionInfo {
   /// Üretildiği zaman (ms epoch). Yeniden denemelerde eşleşmeyi kolaylaştırır.
   final int timestamp;
 
+  /// Eğer `true` ise aktarım AES-256-GCM ile şifrelenir; alıcı
+  /// PIN doğrulamalı PBKDF2 anahtar türetir.
+  final bool useEncryption;
+
+  /// Salt (16-byte base64). `useEncryption == true` ise zorunlu.
+  /// Hem şifreli hem salt'sız aktarımda PIN'in türetilemeyeceği için
+  /// salt handshake'te paylaşılır.
+  final String? saltB64;
+
   String get resolution => '$width x $height';
 
   /// Kare başına QR yenileme periyodu (ms).
@@ -48,6 +59,8 @@ class ConnectionInfo {
         'height': height,
         'fps': fps,
         'timestamp': timestamp,
+        if (useEncryption) 'useEncryption': true,
+        if (saltB64 != null) 'saltB64': saltB64,
       };
 
   factory ConnectionInfo.fromJson(Map<String, dynamic> json) {
@@ -58,6 +71,8 @@ class ConnectionInfo {
       height: (json['height'] as num).toInt(),
       fps: (json['fps'] as num).toInt(),
       timestamp: (json['timestamp'] as num).toInt(),
+      useEncryption: (json['useEncryption'] as bool?) ?? false,
+      saltB64: json['saltB64'] as String?,
     );
   }
 }

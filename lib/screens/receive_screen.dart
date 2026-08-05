@@ -4,12 +4,15 @@
 ///  1. Kalite seçim diyaloğu açılır (her bağlantıda, "en garantili" öntanımlı).
 ///  2. Alıcının kendi handshake QR'ı gösterilir.
 ///  3. Kullanıcı "Verici beni taradı" düğmesine basar.
-///  4. Alıcı, vericinin ack QR'ını tarar.
-///  5. Veri kareleri taranır ve birleştirilir.
-///  6. Alınan metin gösterilir (ve isteğe bağlı olarak panoya kopyalanır).
+///  4. Alıcı, vericinin ack QR'ını tarar. Eğer verici şifreleme istiyorsa
+///     PIN dialog'u açılır.
+///  5. Veri kareleri taranır ve birleştirilir (DT/FC).
+///  6. Alınan metin ve dosyalar gösterilir; dosyalar Downloads dizinine
+///     yazılmıştır.
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +21,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../models/camera_quality.dart';
 import '../services/camera_service.dart';
 import '../services/transfer_engine.dart';
+import '../utils/platform_capabilities.dart';
+import '../widgets/image_qr_scanner.dart';
 import '../widgets/quality_picker.dart';
 import '../widgets/qr_display.dart';
 import '../widgets/status_panel.dart';
@@ -63,7 +68,21 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   Future<void> _startConnection() async {
     final status = await _cameraService.ensurePermission();
     if (!mounted) return;
-    if (status != CameraStatus.granted) {
+    if (status == CameraStatus.unsupported) {
+      // Masaüstünde image-based tarama kullanılabilir; bilgilendir.
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Canlı kamera yok; QR görüntüsünü dosya olarak seçeceksiniz.\n'
+            '${platformCaps.scannerHint()}',
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+      // unsupported olsa da flow'a devam — ImageQrScanner kullanılır.
+    }
+    if (status != CameraStatus.granted &&
+        status != CameraStatus.unsupported) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -101,16 +120,34 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
 
     final phase = engine.phase;
     if (phase == TransferPhase.receivingData && _scannerController == null) {
-      _startScanner();
+      if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
+        _startScanner();
+      }
+      // Desktop'ta scanner yok; ImageQrScanner zaten UI'da gösteriliyor.
     }
     if (phase == TransferPhase.done) {
       _stopScanner();
       _maybeCopyReceived();
     }
+    // Verici şifreleme istiyor ve henüz PIN girilmedi → PIN dialog.
+    final peer = engine.peerInfo;
+    if (peer != null &&
+        peer.useEncryption &&
+        engine.encryptionKey == null &&
+        !_pinDialogOpen) {
+      _pinDialogOpen = true;
+      _askPin().then((_) {
+        _pinDialogOpen = false;
+        if (mounted) setState(() {});
+      });
+    }
     setState(() {});
   }
 
+  bool _pinDialogOpen = false;
+
   void _startScanner() {
+    if (!platformCaps.isSupported(PlatformFeature.cameraQr)) return;
     final controller = _cameraService.buildController(_engine!.localQuality);
     _scannerController = controller;
     controller.start().catchError((Object e) {
@@ -146,14 +183,72 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   }
 
   void _maybeCopyReceived() {
-    final data = _engine?.assembledData;
-    if (data == null || !_autoCopy) return;
-    final text = utf8.decode(data, allowMalformed: true);
-    Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Metin panoya kopyalandı.')),
+    final engine = _engine;
+    if (engine == null || !_autoCopy) return;
+    final texts = engine.receivedTexts;
+    if (texts.isEmpty) return;
+    if (texts.length == 1) {
+      Clipboard.setData(ClipboardData(text: texts.first));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Metin panoya kopyalandı.')),
+      );
+    }
+  }
+
+  /// Şifre çözme PIN'ini al. Engine salt'ı handshake'ten taşır;
+  /// burada sadece PIN girilir, anahtar engine tarafından türetilir.
+  Future<void> _askPin() async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Şifre çözme PIN\'i'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Verici bu aktarımı şifreledi. Şifreyi çözmek için '
+                'vericideki PIN\'i girin.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'PIN',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Tamam'),
+            ),
+          ],
+        );
+      },
     );
+    if (ok == true) {
+      final pin = controller.text;
+      // Engine setEncryptionPin async olarak PBKDF2 çalıştırır.
+      final engine = _engine;
+      if (engine != null && engine.peerInfo?.saltB64 != null) {
+        final salt = base64Decode(engine.peerInfo!.saltB64!);
+        await engine.setEncryptionPin(pin, salt);
+      }
+    }
+    controller.dispose();
   }
 
   void _cancel() {
@@ -273,15 +368,36 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
           ),
         );
       case TransferPhase.scanningAck:
-        return _buildScanner(
-          onDetect: _onQrDetected,
-          hint: 'Vericinin QR kodu hedef alana getirin.',
+        if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
+          return _buildScanner(
+            onDetect: _onQrDetected,
+            hint: 'Vericinin QR kodu hedef alana getirin.',
+          );
+        }
+        // Masaüstü: image-based.
+        return ImageQrScanner(
+          onDecoded: (raw) {
+            _engine?.onReceiverDetectedQr(raw);
+            _haptic();
+          },
+          hintText: 'Vericinin QR\'ını içeren görüntüyü seçin',
         );
       case TransferPhase.receivingData:
-        return _buildScanner(
-          onDetect: _onQrDetected,
-          hint: 'Veri kareleri taranıyor. Verici sizin FPS\'inize göre '
-              'QR yeniliyor.',
+        if (platformCaps.isSupported(PlatformFeature.cameraQr)) {
+          return _buildScanner(
+            onDetect: _onQrDetected,
+            hint: 'Veri kareleri taranıyor. Verici sizin FPS\'inize göre '
+                'QR yeniliyor.',
+          );
+        }
+        // Masaüstü: image-based tarama devam ediyor.
+        return ImageQrScanner(
+          onDecoded: (raw) {
+            _engine?.onReceiverDetectedQr(raw);
+            _haptic();
+          },
+          hintText: 'Veri karelerinin görüntülerini seçin',
+          allowMultiple: true,
         );
       case TransferPhase.done:
         return _buildResult(engine);
@@ -310,11 +426,8 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
   }
 
   Widget _buildResult(TransferEngine engine) {
-    final data = engine.assembledData;
-    String text = '';
-    if (data != null) {
-      text = utf8.decode(data, allowMalformed: true);
-    }
+    final texts = engine.receivedTexts;
+    final files = engine.receivedFiles;
     return Padding(
       padding: const EdgeInsets.all(8),
       child: Column(
@@ -330,32 +443,98 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              IconButton(
-                tooltip: 'Panoya kopyala',
-                icon: const Icon(Icons.copy),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: text));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Panoya kopyalandı.')),
-                  );
-                },
-              ),
             ],
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).dividerColor),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  text.isEmpty ? '(boş)' : text,
-                  style: const TextStyle(fontFamily: 'monospace'),
-                ),
-              ),
+            child: ListView(
+              children: [
+                ...List.generate(texts.length, (i) {
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.text_fields),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Metin ${i + 1}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall,
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                icon: const Icon(Icons.copy),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(text: texts[i]),
+                                  );
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Panoya kopyalandı.'),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: Theme.of(context).dividerColor,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: SelectableText(
+                              texts[i].isEmpty ? '(boş)' : texts[i],
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                ...List.generate(files.length, (i) {
+                  final f = files[i];
+                  final exists = File(f.outputPath).existsSync();
+                  final size = _humanSize(f.size);
+                  return Card(
+                    child: ListTile(
+                      leading: Icon(
+                        exists ? Icons.check_circle : Icons.error,
+                        color: exists ? Colors.green : Colors.red,
+                      ),
+                      title: Text(
+                        f.fileName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '$size • ${f.mimeType}'
+                        '${exists ? '' : '  • (dosya bulunamadı)'}',
+                      ),
+                      trailing: const Icon(Icons.download),
+                    ),
+                  );
+                }),
+                if (texts.isEmpty && files.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('Aktarım tamamlandı ama içerik boş.'),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -366,6 +545,17 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
         ],
       ),
     );
+  }
+
+  String _humanSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   Widget _buildScanner({

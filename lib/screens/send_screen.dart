@@ -1,23 +1,29 @@
 /// Verici (gönderici) ekranı.
 ///
 /// Akış:
-///  1. Kullanıcı gönderilecek metni girer.
-///  2. "Başla" düğmesine basınca kalite seçim diyaloğu açılır (her bağlantıda).
-///  3. Alıcının handshake QR'ı taranır.
-///  4. Vericinin ack QR'ı gösterilir.
-///  5. Kullanıcı "Veriyi gönder" düğmesine basar.
-///  6. Veri, alıcının FPS hızında QR kareleri halinde yayınlanır.
+///  1. Kullanıcı metin girer ve/veya dosya seçer.
+///  2. İsteğe bağlı şifreleme PIN'i girer.
+///  3. "Bağlantıyı başlat" düğmesine basınca kalite seçim diyaloğu
+///     açılır.
+///  4. Alıcının handshake QR'ı taranır.
+///  5. Vericinin ack QR'ı gösterilir.
+///  6. Kullanıcı "Veriyi gönder" düğmesine basar.
+///  7. Aktarım listesindeki öğeler (text + dosyalar) alıcının FPS
+///     hızında QR kareleri halinde yayınlanır.
 library;
 
-import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart' as fp;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../models/camera_quality.dart';
+import '../models/transfer_item.dart';
 import '../services/camera_service.dart';
 import '../services/transfer_engine.dart';
+import '../utils/platform_capabilities.dart';
 import '../widgets/quality_picker.dart';
 import '../widgets/qr_display.dart';
 import '../widgets/status_panel.dart';
@@ -39,6 +45,12 @@ class _SendScreenState extends State<SendScreen> {
   MobileScannerController? _scannerController;
 
   bool _hapticEnabled = true;
+
+  /// Gönderilecek öğe listesi (text + dosyalar).
+  final List<TransferItem> _items = [];
+
+  /// Şifreleme etkin mi ve PIN girildi mi?
+  bool _useEncryption = false;
 
   @override
   void initState() {
@@ -62,9 +74,154 @@ class _SendScreenState extends State<SendScreen> {
     HapticFeedback.lightImpact();
   }
 
+  /// Dosya seçiciyi aç, kullanıcının seçtiği dosyaları listeye ekle.
+  Future<void> _pickFiles() async {
+    try {
+      final result = await fp.FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: fp.FileType.any,
+        withData: false,
+      );
+      if (result == null) return;
+      for (final pf in result.files) {
+        final path = pf.path;
+        if (path == null) continue;
+        if (!await File(path).exists()) continue;
+        _items.add(FileItem(
+          path: path,
+          name: pf.name,
+          mimeType: _guessMime(pf.name),
+        ));
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Dosya seçilemedi: $e')),
+      );
+    }
+  }
+
+  /// Uzantıdan MIME tipi tahmin et. Bilinmiyorsa
+  /// application/octet-stream.
+  String _guessMime(String filename) {
+    final dot = filename.lastIndexOf('.');
+    final ext = (dot >= 0 ? filename.substring(dot) : '').toLowerCase();
+    switch (ext) {
+      case '.txt':
+        return 'text/plain';
+      case '.md':
+        return 'text/markdown';
+      case '.json':
+        return 'application/json';
+      case '.pdf':
+        return 'application/pdf';
+      case '.jpg':
+      case '.jpeg':
+        return 'image/jpeg';
+      case '.png':
+        return 'image/png';
+      case '.gif':
+        return 'image/gif';
+      case '.webp':
+        return 'image/webp';
+      case '.mp4':
+        return 'video/mp4';
+      case '.mp3':
+        return 'audio/mpeg';
+      case '.zip':
+        return 'application/zip';
+      default:
+        return 'application/octet-stream';
+    }
+  }
+
+  /// Öğeyi listeden kaldır.
+  void _removeItem(int index) {
+    setState(() {
+      _items.removeAt(index);
+    });
+  }
+
+  /// PIN dialog'u aç, şifreleme tercihini ayarla.
+  Future<void> _askPin() async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Şifreleme PIN\'i'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Alıcı aynı PIN\'i girmek zorunda. PIN en az 4 '
+                'karakter olmalı.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'PIN',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (controller.text.length < 4) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('PIN en az 4 karakter olmalı.'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('Şifrelemeyi aç'),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok == true) {
+      setState(() {
+        _useEncryption = true;
+      });
+      // PIN engine'e bağlantı başlatılırken startSending'e geçilecek.
+      _pendingPin = controller.text;
+    }
+    controller.dispose();
+  }
+
+  /// PIN dialog'unda girilen PIN; bağlantı başlatılırken kullanılır.
+  String? _pendingPin;
+
   Future<void> _startConnection() async {
     final status = await _cameraService.ensurePermission();
     if (!mounted) return;
+    if (status == CameraStatus.unsupported) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Kamera bu platformda desteklenmiyor '
+            '(${platformCaps.currentPlatformLabel}).\n'
+            '${platformCaps.unsupportedReason(PlatformFeature.cameraQr)}',
+          ),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+      return;
+    }
     if (status != CameraStatus.granted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -83,24 +240,37 @@ class _SendScreenState extends State<SendScreen> {
     if (!mounted) return;
     if (pick == null) return; // İptal
 
+    // Aktarım listesini derle: text (varsa) + seçili dosyalar.
+    final items = <TransferItem>[];
+    final text = _textController.text;
+    if (text.isNotEmpty) {
+      items.add(TextItem(text));
+    }
+    items.addAll(_items);
+
+    if (items.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gönderilecek metin veya dosya ekleyin.'),
+        ),
+      );
+      return;
+    }
+
     final engine = TransferEngine(
       role: Role.sender,
       localQuality: pick.quality,
     );
-    final data = Uint8List.fromList(utf8.encode(_textController.text));
-    if (data.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gönderilecek metin boş olamaz.')),
-      );
-      return;
-    }
 
     setState(() {
       _engine = engine;
     });
 
     engine.addListener(_onEngineChanged);
-    engine.startSending(data);
+    engine.startSending(
+      items,
+      pin: _useEncryption ? _pendingPin : null,
+    );
     _beginScanningHandshake();
   }
 
@@ -186,40 +356,105 @@ class _SendScreenState extends State<SendScreen> {
 
   Widget _buildInput() {
     final text = _textController.text;
-    final chunkSize = CameraQualityPresets.badCamera.chunkBytes;
-    final estimatedChunks =
-        text.isEmpty ? 0 : (utf8.encode(text).length / chunkSize).ceil();
+    final hasContent = text.isNotEmpty || _items.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Gönderilecek metin',
+            'Metin',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _textController,
             focusNode: _focusNode,
-            minLines: 6,
-            maxLines: 12,
+            minLines: 3,
+            maxLines: 8,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               border: OutlineInputBorder(),
-              hintText: 'Metni buraya yazın...',
+              hintText: 'Metin buraya yazın (opsiyonel)...',
             ),
           ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Text(
+                'Dosyalar',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _pickFiles,
+                icon: const Icon(Icons.attach_file),
+                label: const Text('Ekle'),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
-          Text(
-            '${utf8.encode(text).length} bayt • '
-            '$estimatedChunks kare (en garantili moda göre, '
-            'kare başına $chunkSize bayt)',
-            style: Theme.of(context).textTheme.bodySmall,
+          if (_items.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: Theme.of(context).dividerColor,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Henüz dosya eklenmedi. JPG, PDF, ZIP vb. '
+                'her türlü dosya eklenebilir.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            )
+          else
+            ...List.generate(_items.length, (i) {
+              final item = _items[i];
+              if (item is FileItem) {
+                final size = _humanFileSize(_fileSize(item.path));
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.insert_drive_file),
+                    title: Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text('$size • ${item.mimeType}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => _removeItem(i),
+                    ),
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            }),
+          const SizedBox(height: 16),
+          SwitchListTile(
+            title: const Text('Şifreleme (AES-256-GCM + PIN)'),
+            subtitle: Text(
+              _useEncryption
+                  ? 'PIN ayarlandı. Alıcı aynı PIN\'i girmeli.'
+                  : 'Kapalı — içerik şifrelenmeden gönderilir.',
+            ),
+            value: _useEncryption,
+            onChanged: (v) {
+              if (v) {
+                _askPin();
+              } else {
+                setState(() {
+                  _useEncryption = false;
+                  _pendingPin = null;
+                });
+              }
+            },
           ),
           const Spacer(),
           FilledButton.icon(
-            onPressed: text.trim().isEmpty ? null : _startConnection,
+            onPressed: hasContent ? _startConnection : null,
             icon: const Icon(Icons.qr_code_scanner),
             label: const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
@@ -229,6 +464,25 @@ class _SendScreenState extends State<SendScreen> {
         ],
       ),
     );
+  }
+
+  int _fileSize(String path) {
+    try {
+      return File(path).lengthSync();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  String _humanFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
   }
 
   Widget _buildPhaseView(TransferEngine engine) {

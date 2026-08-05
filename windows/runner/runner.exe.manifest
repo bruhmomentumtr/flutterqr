@@ -11,4 +11,14 @@
       <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
     </application>
   </compatibility>
+  <!--
+    Gelecekte webcam (kamera) desteği eklendiğinde permission_handler_windows
+    bu capability'ye ihtiyaç duyar. Şu anda `mobile_scanner` paketi Windows
+    için implementasyon sağlamadığından kamera kullanılamaz; bu satır
+    ileride aktif edilecek.
+  -->
+  <capabilities>
+    <deviceCapability name="webcam"/>
+    <deviceCapability name="microphone"/>
+  </capabilities>
 </assembly>

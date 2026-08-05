@@ -15,6 +15,18 @@ dependencies:
   permission_handler: ^11.3.1
   uuid: ^4.5.1
   shared_preferences: ^2.3.2
+  # LocalSend-vari çoklu-dosya / metin aktarımı:
+  # - file_picker   : cross-platform dosya seçici (Android/iOS/Linux/Windows/macOS)
+  # - path_provider : Downloads klasörüne yazmak için platform-spesifik path
+  # - cryptography  : AES-256-GCM + PBKDF2 (şifreleme için pure-Dart kütüphane)
+  file_picker: ^8.1.7
+  path_provider: ^2.1.5
+  cryptography: ^2.7.0
+  # Masaüstü (Windows/Linux) için image-based QR çözümleme.
+  # `mobile_scanner` paketi bu platformlarda kamera implementasyonu
+  # sağlamıyor; bunun yerine QR görüntüsünü dosya olarak seçtirip
+  # ZXing-C++ (Dart FFI üzerinden) ile çözüyoruz.
+  flutter_zxing: ^2.3.0
 
 dev_dependencies:
   flutter_test:

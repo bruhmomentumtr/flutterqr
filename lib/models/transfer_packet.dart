@@ -4,13 +4,18 @@
 /// yüksek tutulabilir.
 ///
 /// Paket formatları (sürüm 1):
-///   1|HS|<sid8>|<w>x<h>|<fps>|<qid>
-///   1|HA|<sid8>|<w>x<h>|<fps>|<qid>
+///   1|HS|<sid8>|<w>x<h>|<fps>|<qid>[|<enc>|<salt_b64>]
+///   1|HA|<sid8>|<w>x<h>|<fps>|<qid>[|<enc>|<salt_b64>]
 ///   1|DT|<sid8>|<idx>|<total>|<base64>|<crc8>
 ///   1|EN|<sid8>|<total>
+///   1|FM|<sid8>|<fid8>|<name_b64>|<size>|<mime_b64>
+///   1|FC|<sid8>|<fid8>|<idx>|<total>|<payload_b64>
+///   1|FE|<sid8>|<fid8>
 ///
 ///  - sid8: UUID'nin ilk 8 karakteri (benzersizlik için yeterli).
 ///  - crc8: yükün CRC32 özetinin 8 hex karakteri (32 bit).
+///  - enc: 1 ise AES-256-GCM aktiftir, salt_b64 zorunludur.
+///  - fid8: Dosya kimliği (UUID ilk 8 karakteri).
 library;
 
 import 'dart:convert';
@@ -20,7 +25,15 @@ import 'connection_info.dart';
 
 const String kProtocolVersion = '1';
 
-enum PacketType { handshake, handshakeAck, data, end }
+enum PacketType {
+  handshake,
+  handshakeAck,
+  data,
+  end,
+  fileMeta,
+  fileChunk,
+  fileEnd,
+}
 
 extension PacketTypeCodec on PacketType {
   String get code {
@@ -33,6 +46,12 @@ extension PacketTypeCodec on PacketType {
         return 'DT';
       case PacketType.end:
         return 'EN';
+      case PacketType.fileMeta:
+        return 'FM';
+      case PacketType.fileChunk:
+        return 'FC';
+      case PacketType.fileEnd:
+        return 'FE';
     }
   }
 
@@ -46,6 +65,12 @@ extension PacketTypeCodec on PacketType {
         return PacketType.data;
       case 'EN':
         return PacketType.end;
+      case 'FM':
+        return PacketType.fileMeta;
+      case 'FC':
+        return PacketType.fileChunk;
+      case 'FE':
+        return PacketType.fileEnd;
       default:
         return null;
     }
@@ -98,19 +123,26 @@ class HandshakePacket {
 
   String encode() {
     final i = info;
-    return '1|HS|${_shortId(i.deviceId)}|'
+    final base = '1|HS|${_shortId(i.deviceId)}|'
         '${i.width}x${i.height}|${i.fps}|${i.qualityId}';
+    if (i.useEncryption) {
+      return '$base|1|${i.saltB64 ?? ''}';
+    }
+    return base;
   }
 
   factory HandshakePacket.decode(String raw) {
     final parts = raw.split('|');
-    if (parts.length != 6 || parts[0] != '1' || parts[1] != 'HS') {
+    if (parts.length < 6 || parts.length > 8 ||
+        parts[0] != '1' || parts[1] != 'HS') {
       throw const FormatException('Geçersiz handshake paketi');
     }
     final res = parts[3].split('x');
     if (res.length != 2) {
       throw const FormatException('Geçersiz çözünürlük');
     }
+    final useEncryption = parts.length >= 7 && parts[6] == '1';
+    final saltB64 = parts.length >= 8 && parts[7].isNotEmpty ? parts[7] : null;
     return HandshakePacket(
       info: ConnectionInfo(
         deviceId: parts[2],
@@ -119,6 +151,8 @@ class HandshakePacket {
         height: int.tryParse(res[1]) ?? 0,
         fps: int.tryParse(parts[4]) ?? 0,
         timestamp: DateTime.now().millisecondsSinceEpoch,
+        useEncryption: useEncryption,
+        saltB64: saltB64,
       ),
     );
   }
@@ -131,19 +165,26 @@ class HandshakeAckPacket {
 
   String encode() {
     final i = info;
-    return '1|HA|${_shortId(i.deviceId)}|'
+    final base = '1|HA|${_shortId(i.deviceId)}|'
         '${i.width}x${i.height}|${i.fps}|${i.qualityId}';
+    if (i.useEncryption) {
+      return '$base|1|${i.saltB64 ?? ''}';
+    }
+    return base;
   }
 
   factory HandshakeAckPacket.decode(String raw) {
     final parts = raw.split('|');
-    if (parts.length != 6 || parts[0] != '1' || parts[1] != 'HA') {
+    if (parts.length < 6 || parts.length > 8 ||
+        parts[0] != '1' || parts[1] != 'HA') {
       throw const FormatException('Geçersiz handshake ack paketi');
     }
     final res = parts[3].split('x');
     if (res.length != 2) {
       throw const FormatException('Geçersiz çözünürlük');
     }
+    final useEncryption = parts.length >= 7 && parts[6] == '1';
+    final saltB64 = parts.length >= 8 && parts[7].isNotEmpty ? parts[7] : null;
     return HandshakeAckPacket(
       info: ConnectionInfo(
         deviceId: parts[2],
@@ -152,6 +193,8 @@ class HandshakeAckPacket {
         height: int.tryParse(res[1]) ?? 0,
         fps: int.tryParse(parts[4]) ?? 0,
         timestamp: DateTime.now().millisecondsSinceEpoch,
+        useEncryption: useEncryption,
+        saltB64: saltB64,
       ),
     );
   }
@@ -244,6 +287,12 @@ Object? decodeRawPacket(String raw) {
         return DataChunkPacket.decode(raw);
       case PacketType.end:
         return EndPacket.decode(raw);
+      case PacketType.fileMeta:
+        return FileMetaPacket.decode(raw);
+      case PacketType.fileChunk:
+        return FileChunkPacket.decode(raw);
+      case PacketType.fileEnd:
+        return FileEndPacket.decode(raw);
     }
   } catch (_) {
     return null;
@@ -264,4 +313,137 @@ DataChunkPacket buildDataPacket({
     payload: bytes,
     checksum: _crc32Hex(bytes),
   );
+}
+
+/// ============================================================
+/// Dosya aktarımı paketleri (LocalSend-vari çoklu-dosya + şifreli).
+///
+/// Tek bir dosya şu akışla aktarılır:
+///   1× FM (metadata) → N× FC (şifreli+sıkıştırılmış chunk'lar) →
+///   1× FE (dosya sonu).
+///
+/// Birden fazla dosya aynı oturumda ardışık FM/FC/FE blokları olarak
+/// gönderilebilir; transferin tamamı tek bir `EN` paketiyle biter.
+/// ============================================================
+
+class FileMetaPacket {
+  const FileMetaPacket({
+    required this.sessionId,
+    required this.fileId,
+    required this.fileName,
+    required this.fileSize,
+    required this.mimeType,
+  });
+
+  final String sessionId;
+
+  /// Dosya kimliği — UUID'nin ilk 8 karakteri.
+  final String fileId;
+
+  /// UTF-8 dosya adı (boş olabilir, receiver otomatik isim türetebilir).
+  final String fileName;
+
+  /// Orijinal (şifreleme+sıkıştırma öncesi) boyut, byte.
+  final int fileSize;
+
+  /// MIME tipi (örn. "image/jpeg", "application/pdf", "text/plain").
+  final String mimeType;
+
+  String encode() {
+    return '1|FM|${_shortId(sessionId)}|${_shortId(fileId)}|'
+        '${base64Encode(utf8.encode(fileName))}|'
+        '$fileSize|'
+        '${base64Encode(utf8.encode(mimeType))}';
+  }
+
+  factory FileMetaPacket.decode(String raw) {
+    final parts = raw.split('|');
+    if (parts.length != 7 || parts[0] != '1' || parts[1] != 'FM') {
+      throw const FormatException('Geçersiz dosya meta paketi');
+    }
+    final size = int.tryParse(parts[5]);
+    if (size == null) {
+      throw const FormatException('Geçersiz dosya boyu');
+    }
+    return FileMetaPacket(
+      sessionId: parts[2],
+      fileId: parts[3],
+      fileName: utf8.decode(base64Decode(parts[4])),
+      fileSize: size,
+      mimeType: utf8.decode(base64Decode(parts[6])),
+    );
+  }
+}
+
+class FileChunkPacket {
+  const FileChunkPacket({
+    required this.sessionId,
+    required this.fileId,
+    required this.index,
+    required this.total,
+    required this.payload,
+  });
+
+  final String sessionId;
+  final String fileId;
+
+  /// Sıfır-tabanlı chunk indeksi (0..total-1).
+  final int index;
+  final int total;
+
+  /// Şifrelenmiş + sıkıştırılmış binary veri (raw bytes, henüz base64
+  /// edilmemiş). Gönderim sırasında base64'e çevrilir.
+  ///
+  /// Şifreleme açıksa format:
+  ///   `nonce(12) || ciphertext || gcm_tag(16)`
+  /// Şifreleme kapalıysa zlib sıkıştırılmış plaintext'tir.
+  final Uint8List payload;
+
+  String encode() {
+    return '1|FC|${_shortId(sessionId)}|${_shortId(fileId)}|'
+        '$index|$total|${base64Encode(payload)}';
+  }
+
+  factory FileChunkPacket.decode(String raw) {
+    final parts = raw.split('|');
+    if (parts.length != 7 || parts[0] != '1' || parts[1] != 'FC') {
+      throw const FormatException('Geçersiz dosya chunk paketi');
+    }
+    final idx = int.tryParse(parts[4]);
+    final total = int.tryParse(parts[5]);
+    if (idx == null || total == null) {
+      throw const FormatException('Geçersiz indeks/toplam');
+    }
+    return FileChunkPacket(
+      sessionId: parts[2],
+      fileId: parts[3],
+      index: idx,
+      total: total,
+      payload: base64Decode(parts[6]),
+    );
+  }
+}
+
+class FileEndPacket {
+  const FileEndPacket({
+    required this.sessionId,
+    required this.fileId,
+  });
+
+  final String sessionId;
+  final String fileId;
+
+  String encode() =>
+      '1|FE|${_shortId(sessionId)}|${_shortId(fileId)}';
+
+  factory FileEndPacket.decode(String raw) {
+    final parts = raw.split('|');
+    if (parts.length != 4 || parts[0] != '1' || parts[1] != 'FE') {
+      throw const FormatException('Geçersiz dosya bitiş paketi');
+    }
+    return FileEndPacket(
+      sessionId: parts[2],
+      fileId: parts[3],
+    );
+  }
 }
