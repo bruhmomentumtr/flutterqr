@@ -33,8 +33,7 @@ void main() {
     expect(captured, isNull);
   });
 
-  testWidgets(
-      'ImageQrScanner: allowMultiple=true çoklu dosya modunda çalışır',
+  testWidgets('ImageQrScanner: allowMultiple=true çoklu dosya modunda çalışır',
       (WidgetTester tester) async {
     final calls = <String>[];
     await tester.pumpWidget(

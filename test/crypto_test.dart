@@ -118,8 +118,7 @@ void main() {
       });
       final src = File('${tmp.path}/secret.txt');
       final plainBytes = Uint8List.fromList(
-        'Şifreli bir metin içeriği — Türkçe karakterler ğüşıöç'
-            .codeUnits,
+        'Şifreli bir metin içeriği — Türkçe karakterler ğüşıöç'.codeUnits,
       );
       src.writeAsBytesSync(plainBytes);
 

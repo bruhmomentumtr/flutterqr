@@ -133,8 +133,10 @@ class HandshakePacket {
 
   factory HandshakePacket.decode(String raw) {
     final parts = raw.split('|');
-    if (parts.length < 6 || parts.length > 8 ||
-        parts[0] != '1' || parts[1] != 'HS') {
+    if (parts.length < 6 ||
+        parts.length > 8 ||
+        parts[0] != '1' ||
+        parts[1] != 'HS') {
       throw const FormatException('Geçersiz handshake paketi');
     }
     final res = parts[3].split('x');
@@ -175,8 +177,10 @@ class HandshakeAckPacket {
 
   factory HandshakeAckPacket.decode(String raw) {
     final parts = raw.split('|');
-    if (parts.length < 6 || parts.length > 8 ||
-        parts[0] != '1' || parts[1] != 'HA') {
+    if (parts.length < 6 ||
+        parts.length > 8 ||
+        parts[0] != '1' ||
+        parts[1] != 'HA') {
       throw const FormatException('Geçersiz handshake ack paketi');
     }
     final res = parts[3].split('x');
@@ -433,8 +437,7 @@ class FileEndPacket {
   final String sessionId;
   final String fileId;
 
-  String encode() =>
-      '1|FE|${_shortId(sessionId)}|${_shortId(fileId)}';
+  String encode() => '1|FE|${_shortId(sessionId)}|${_shortId(fileId)}';
 
   factory FileEndPacket.decode(String raw) {
     final parts = raw.split('|');

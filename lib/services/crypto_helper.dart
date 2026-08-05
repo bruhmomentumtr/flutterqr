@@ -22,10 +22,10 @@ import 'package:cryptography/cryptography.dart';
 
 /// AES-256-GCM ve PBKDF2 sabitleri.
 class CryptoConstants {
-  static const int keyBytes = 32;          // 256-bit AES anahtarı
-  static const int nonceBytes = 12;        // GCM nonce
-  static const int tagBytes = 16;          // GCM authentication tag
-  static const int saltBytes = 16;         // PBKDF2 salt
+  static const int keyBytes = 32; // 256-bit AES anahtarı
+  static const int nonceBytes = 12; // GCM nonce
+  static const int tagBytes = 16; // GCM authentication tag
+  static const int saltBytes = 16; // PBKDF2 salt
   static const int pbkdf2Iterations = 100000;
 }
 
@@ -90,14 +90,16 @@ class CryptoHelper {
     );
     final nonce = box.nonce;
     final result = Uint8List(
-      CryptoConstants.nonceBytes + box.cipherText.length + CryptoConstants.tagBytes,
+      CryptoConstants.nonceBytes +
+          box.cipherText.length +
+          CryptoConstants.tagBytes,
     );
     result.setAll(0, nonce);
     result.setAll(CryptoConstants.nonceBytes, box.cipherText);
     // cryptography paketinin SecretBox API'si mac.bytes'i ayrı tutar
     // ama encrypt() aslında mac'i otomatik hesaplar ve doğrular; biz
     // ileride tag'i round-trip için serialize/deserialize etmeye
-    // gerek duymayacağız, o yüzden şifre çözme yolunda [SecretBox] 
+    // gerek duymayacağız, o yüzden şifre çözme yolunda [SecretBox]
     // reconstruction yapmıyoruz — direkt decrypt'i `aes.decrypt` ile
     // SecretBox üzerinden çağırırken veriyoruz.
     // mac.bytes zaten box.cipherText içinde olmadığı için ekliyoruz:

@@ -69,7 +69,13 @@ class TransferManifest {
         case TextItem(:final text):
           total += text.codeUnits.fold<int>(
             0,
-            (sum, c) => sum + ((c < 0x80) ? 1 : (c < 0x800) ? 2 : 3),
+            (sum, c) =>
+                sum +
+                ((c < 0x80)
+                    ? 1
+                    : (c < 0x800)
+                        ? 2
+                        : 3),
           );
           break;
         case FileItem():

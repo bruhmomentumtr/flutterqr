@@ -126,9 +126,7 @@ class _ImageQrScannerState extends State<ImageQrScanner> {
         bytes,
         DecodeParams(format: Format.qrCode),
       );
-      if (result.isValid &&
-          result.text != null &&
-          result.text!.isNotEmpty) {
+      if (result.isValid && result.text != null && result.text!.isNotEmpty) {
         return result.text;
       }
       return null;
@@ -190,7 +188,8 @@ class _ImageQrScannerState extends State<ImageQrScanner> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: _isError ? cs.errorContainer : cs.surfaceContainerHighest,
+                color:
+                    _isError ? cs.errorContainer : cs.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
